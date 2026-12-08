@@ -84,11 +84,11 @@ app.post("/api/reports",auth,h(async(q,s)=>{
 }));
 app.post("/api/claims",auth,h(async(q,s)=>{
  const r=await R.findOne({id:+q.body.rid}),d=String(q.body.details||"").trim();
- if(!r||r.type!=="found"||r.status!=="open"||r.owner===q.user.email)return bad(s,"This item cannot be claimed");
+ if(!r||r.status!=="open"||r.owner===q.user.email)return bad(s,"This item cannot be claimed");
  if(d.length<10)return bad(s,"Add more detail (at least 10 characters)");
  await C.insertOne({id:await nid(C),rid:r.id,by:q.user.email,details:d.slice(0,1000),status:"pending"});
  await R.updateOne({id:r.id},{$set:{status:"claim_pending"}});
- await notifyAdmins("New claim to review: "+r.title,r.id,q.user.email);
+ await notifyAdmins((r.type==="lost"?"New finder request to review: ":"New claim to review: ")+r.title,r.id,q.user.email);
  s.json({ok:1});
 }));
 
@@ -107,11 +107,13 @@ app.post("/api/decide",auth,adminOnly,h(async(q,s)=>{
    if(!["approved","rejected"].includes(v))return bad(s,"Invalid request");
    await C.updateOne({id},{$set:{status:v}});
    if(v==="rejected")await R.updateOne({id:r.id},{$set:{status:"open"}});
-   await note(c.by,v==="approved"?"Your claim was approved: "+r.title+". Pick up at "+(r.auth||"the local authority"):"Your claim was rejected: "+r.title,r.id,me);
+   const lost=r.type==="lost";
+   await note(c.by,v==="approved"?(lost?"Your finder report was approved: "+r.title+". Please hand the item to the admin or the lost and found office.":"Your claim was approved: "+r.title+". Pick up at "+(r.auth||"the local authority")):(lost?"Your finder report was rejected: ":"Your claim was rejected: ")+r.title,r.id,me);
+   if(lost&&v==="approved")await note(r.owner,"Someone reported finding your item: "+r.title+". The admin is arranging the return.",r.id,me);
   }else if(k==="m"){
    await R.updateOne({id:r.id},{$set:{status:"returned"}});
    await note(r.owner,"Your ticket is done, the item was found and returned: "+r.title,r.id,me);
-   if(c.by!==r.owner)await note(c.by,"The item was handed over to you: "+r.title,r.id,me);
+   if(c.by!==r.owner)await note(c.by,r.type==="lost"?"Thank you! Your finder report is complete: "+r.title:"The item was handed over to you: "+r.title,r.id,me);
   }else return bad(s,"Invalid request");
  }
  s.json({ok:1});

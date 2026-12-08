@@ -63,6 +63,9 @@ h2{font-size:16px;margin:14px 0 8px}
 .fmenu button+button{border-top:1px solid var(--line)}
 .fmenu button.on{background:#eef3fd;color:var(--navy);font-weight:700}
 .fmenu button:hover{background:#f4f6fa}
+mark{background:#fde68a;color:inherit;border-radius:3px;padding:0 2px}
+.why{margin-top:6px;font-size:12px;color:var(--mute)}
+.mchip{display:inline-block;background:#fff4cc;border:1px solid #f0d78c;color:#7a5a00;border-radius:10px;padding:1px 8px;margin:0 4px 2px 0;font-weight:600}
 .bell{position:relative}
 .logo{display:block;height:110px;width:auto;max-width:100%;margin:0 0 12px}
 .hlogo{display:block;height:38px;width:auto}
@@ -146,8 +149,18 @@ function words(t){return String(t).toLowerCase().split(/[^a-z0-9]+/).filter(func
 function matches(r){
  var w=words(r.title+" "+r.desc);
  return db.reports.filter(function(o){return o.type!==r.type&&o.cat===r.cat&&(o.status==="open"||o.status==="claim_pending")})
- .map(function(o){var ow=words(o.title+" "+o.desc);return{r:o,n:w.filter(function(x){return ow.indexOf(x)>-1}).length}})
+ .map(function(o){var ow=words(o.title+" "+o.desc),hit=w.filter(function(x){return ow.indexOf(x)>-1});return{r:o,n:hit.length,hit:hit}})
  .filter(function(m){return m.n>0}).sort(function(a,b){return b.n-a.n});
+}
+function hl(t,set){return String(t).replace(/[a-z0-9]+|[^a-z0-9]+/gi,function(k){return set.indexOf(k.toLowerCase())>-1?'<mark>'+esc(k)+'</mark>':esc(k)})}
+function matchCard(x){
+ var o=x.r,H=x.hit,any=function(t){return words(t).some(function(w){return H.indexOf(w)>-1})};
+ var chips=["Category"].concat(any(o.title)?["Name"]:[]).concat(any(o.desc)?["Description"]:[]);
+ return '<div class="card item" onclick="go(\''+'detail\','+o.id+')"><div class="thumb">'+(o.photo?'<img class="thumb" src="'+o.photo+'" alt="">':'\ud83d\udce6')+'</div><div style="min-width:0">'+
+ '<h3>'+hl(o.title,H)+'</h3><span class="tag t-'+o.type+'">'+ttl(o)+'</span><span class="tag s-'+o.status+'">'+label(o.status)+'</span>'+
+ '<div class="meta"><mark>'+esc(o.cat)+'</mark> \u2022 '+esc(o.place)+' \u2022 '+esc(o.date)+'</div>'+
+ (o.desc?'<div class="meta" style="margin-top:4px">'+hl(o.desc,H)+'</div>':'')+
+ '<div class="why">Matched on: '+chips.map(function(c){return '<span class="mchip">'+c+'</span>'}).join("")+'</div></div></div>';
 }
 function go(v,id){S.view=v;S.cdel=null;if(id!==undefined)S.sel=id;draw()}
 function setNav(t){S.view=t;S.cdel=null;draw()}
@@ -176,9 +189,10 @@ function doAuth(){
   S.user=d.user;return sync().then(function(){S.view="feed";draw()});
  }).catch(function(x){var el=$("er");if(el)el.textContent=x.message});
 }
+function ttl(r){return S.user&&S.user.admin?(r.type==="lost"?"Lost":"Found"):(r.type==="lost"?"I lost something":"I found something")}
 function card(r){
  return '<div class="card item" onclick="go(\'detail\','+r.id+')"><div class="thumb">'+(r.photo?'<img class="thumb" src="'+r.photo+'" alt="">':'📦')+'</div><div style="min-width:0">'+
- '<h3>'+esc(r.title)+'</h3><span class="tag t-'+r.type+'">'+(r.type==="lost"?"Lost":"Found")+'</span><span class="tag s-'+r.status+'">'+label(r.status)+'</span>'+
+ '<h3>'+esc(r.title)+'</h3><span class="tag t-'+r.type+'">'+ttl(r)+'</span><span class="tag s-'+r.status+'">'+label(r.status)+'</span>'+
  '<div class="meta">'+esc(r.cat)+' • '+esc(r.place)+' • '+esc(r.date)+'</div></div></div>';
 }
 function vFeed(){
@@ -198,22 +212,22 @@ function vDetail(){
  var r=rep(S.sel);if(!r)return '<div class="empty">Report not found.</div>';
  var mine=r.owner===S.user.email,h='';
  h+=(r.photo?'<img class="photo" src="'+r.photo+'" alt="">':'')+
- '<div class="card"><h2 style="margin-top:0">'+esc(r.title)+'</h2><span class="tag t-'+r.type+'">'+(r.type==="lost"?"Lost":"Found")+'</span><span class="tag s-'+r.status+'">'+label(r.status)+'</span>'+
+ '<div class="card"><h2 style="margin-top:0">'+esc(r.title)+'</h2><span class="tag t-'+r.type+'">'+ttl(r)+'</span><span class="tag s-'+r.status+'">'+label(r.status)+'</span>'+
  '<p style="margin:10px 0">'+esc(r.desc)+'</p><div class="meta">Category: '+esc(r.cat)+'<br>Location: '+esc(r.place)+'<br>Date: '+esc(r.date)+'<br>Posted by: '+esc(r.owner)+'</div></div>';
  if(r.type==="found")h+='<div class="pick">'+(r.handed?'<b>Handed to:</b> '+esc(r.auth||"a local authority"):'<b>Not yet handed to an authority.</b> The finder is still holding this item.')+'</div>';
  var myc=db.claims.filter(function(c){return c.rid===r.id&&c.by===S.user.email})[0];
  if(myc){h+='<div class="card"><b>Your claim</b> <span class="tag s-'+myc.status+'">'+(myc.status==='pending'?'Awaiting admin':label(myc.status))+'</span><p class="meta" style="margin-top:6px">'+esc(myc.details)+'</p>'+
-  (myc.status==="approved"?'<div class="pick">Approved. Pick up at: <b>'+esc(r.auth||"the local authority")+'</b>. Bring your school ID.</div>':'')+'</div>'}
- else if(r.type==="found"&&!mine&&r.status==="open")h+='<button class="btn gold" onclick="go(\'claim\','+r.id+')">This is mine - claim it</button>';
+  (myc.status==="approved"?'<div class="pick">'+(r.type==="found"?'Approved. Pick up at: <b>'+esc(r.auth||"the local authority")+'</b>. Bring your school ID.':'Approved. Please hand the item to the admin or the lost and found office.')+'</div>':'')+'</div>'}
+ else if(!mine&&!S.user.admin&&r.status==="open")h+='<button class="btn gold" onclick="go(\'claim\','+r.id+')">'+(r.type==="found"?"This is mine - claim it":"I found this item - tell the owner")+'</button>';
  h+=adminPanel(r);var m=matches(r);
- h+='<h2>Possible matches</h2>'+(m.length?m.map(function(x){return card(x.r)}).join(""):'<div class="meta">No matches yet. Check back later.</div>');
+ h+='<h2>Possible matches</h2>'+(m.length?m.map(matchCard).join(""):'<div class="meta">No matches yet. Check back later.</div>');
  return h;
 }
 function vClaim(){
  var r=rep(S.sel);
  return '<div class="card"><b>'+esc(r.title)+'</b><div class="meta">'+esc(r.cat)+' • '+esc(r.place)+'</div></div>'+
- '<label>Describe details only the owner would know</label><textarea id="cd" rows="5" placeholder="Color, what is inside, marks, stickers, scratches..."></textarea>'+
- '<div class="err" id="er"></div><button class="btn" onclick="sendClaim('+r.id+')">Send claim</button>';
+ ''+(r.type==="found"?'<label>Describe details only the owner would know</label><textarea id="cd" rows="5" placeholder="Color, what is inside, marks, stickers, scratches..."></textarea>':'<label>Where and how did you find it?</label><textarea id="cd" rows="5" placeholder="Where you found it, its condition, where it is now..."></textarea>')+''+
+ '<div class="err" id="er"></div><button class="btn" onclick="sendClaim('+r.id+')">'+(r.type==="found"?"Send claim":"Send request")+'</button>';
 }
 function sendClaim(id){
  var d=$("cd").value.trim();if(d.length<10){$("er").textContent="Add more detail (at least 10 characters).";return}
@@ -266,7 +280,7 @@ function vAdmin(){
   '<div class="chips">'+[["reports","Reports"],["claims","Claims"],["handover","Handover"],["all","All records"]].map(function(t){
    return '<button class="'+(T===t[0]?'on':'')+'" onclick="S.atab=\''+t[0]+'\';draw()">'+t[1]+'</button>'}).join("")+'</div>';
  if(T==="reports")h+=pr.length?pr.map(function(r){
-  return '<div class="card"><h3>'+esc(r.title)+'</h3><span class="tag t-'+r.type+'">'+(r.type==="lost"?"Lost":"Found")+'</span><div class="meta">'+esc(r.cat)+' • '+esc(r.place)+' • '+esc(r.date)+'</div>'+
+  return '<div class="card"><h3>'+esc(r.title)+'</h3><span class="tag t-'+r.type+'">'+ttl(r)+'</span><div class="meta">'+esc(r.cat)+' • '+esc(r.place)+' • '+esc(r.date)+'</div>'+
   (r.photo?'<img class="photo" style="margin-top:8px" src="'+r.photo+'" alt="">':'')+
   '<p style="margin:8px 0">'+esc(r.desc)+'</p><div class="meta">Posted by '+esc(r.owner)+'</div>'+
   (r.type==="found"?'<div class="pick">'+(r.handed?'Handed to: <b>'+esc(r.auth)+'</b>. Check with them that the item is there.':'Not handed to an authority. Confirm with the finder.')+'</div>':'')+
@@ -274,10 +288,10 @@ function vAdmin(){
   '<button class="btn sm ok" onclick="decide(\'r\','+r.id+',\'open\')">Approve</button><button class="btn sm bad" onclick="decide(\'r\','+r.id+',\'rejected\')">Reject</button></div>'}).join(""):'<div class="empty">No reports waiting for review.</div>';
  if(T==="claims")h+=pc.length?pc.map(function(c){var r=rep(c.rid);
   return '<div class="card"><h3>'+esc(r.title)+'</h3><div class="meta">Item posted by '+esc(r.owner)+'</div><div class="meta" style="margin-top:6px"><b>Item description:</b> '+esc(r.desc)+'</div>'+
-  '<div class="pick" style="background:#fff8e6;border-color:#f0d78c"><b>Claimant ('+esc(c.by)+') says:</b><br>'+esc(c.details)+'</div>'+
+  '<div class="pick" style="background:#fff8e6;border-color:#f0d78c"><b>'+(r.type==="lost"?"Finder":"Claimant")+' ('+esc(c.by)+') says:</b><br>'+esc(c.details)+'</div>'+
   '<button class="btn sm ok" onclick="decide(\'c\','+c.id+',\'approved\')">Approve claim</button><button class="btn sm bad" onclick="decide(\'c\','+c.id+',\'rejected\')">Reject claim</button></div>'}).join(""):'<div class="empty">No claims waiting for review.</div>';
  if(T==="handover")h+=ac.length?ac.map(function(c){var r=rep(c.rid);
-  return '<div class="card"><h3>'+esc(r.title)+'</h3><div class="meta">Owner: '+esc(c.by)+'<br>Pick up at: '+esc(r.auth||"not set")+'</div><button class="btn sm" onclick="decide(\'m\','+c.id+')">Mark as returned</button></div>'}).join(""):'<div class="empty">No approved claims waiting for pickup.</div>';
+  return '<div class="card"><h3>'+esc(r.title)+'</h3><div class="meta">'+(r.type==="lost"?'Finder: '+esc(c.by)+'<br>Owner: '+esc(r.owner):'Owner: '+esc(c.by)+'<br>Pick up at: '+esc(r.auth||"not set"))+'</div><button class="btn sm" onclick="decide(\'m\','+c.id+')">Mark as returned</button></div>'}).join(""):'<div class="empty">No approved claims waiting for pickup.</div>';
  if(T==="all"){
   var q=(S.aq||"").toLowerCase(),all=db.reports.filter(function(r){return !q||(r.title+" "+r.owner+" "+r.status).toLowerCase().indexOf(q)>-1}).sort(function(a,b){return b.id-a.id});
   h+='<input id="aq" placeholder="Search title, email or status" value="'+esc(S.aq||"")+'" oninput="S.aq=this.value;draw(true)">'+(all.length?all.map(function(r){return card(r)+'<div style="margin:-4px 0 12px">'+adminActs(r)+'</div>'}).join(""):'<div class="empty">No records match.</div>');
