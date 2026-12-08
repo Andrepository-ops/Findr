@@ -69,6 +69,11 @@ app.get("/api/state",auth,h(async(q,s)=>{
  const reports=await R.find(me.admin?{}:{$or:[{owner:me.email},{status:{$nin:["pending","rejected"]}}]},P).toArray();
  const claims=await C.find(me.admin?{}:{by:me.email},P).toArray();
  const notes=await N.find({to:key(me)},P).sort({id:-1}).toArray();
+ if(me.admin){
+  const names=new Map((await U.find({},{projection:{_id:0,email:1,name:1}}).toArray()).map(u=>[u.email,u.name]));
+  reports.forEach(r=>r.ownerName=names.get(r.owner)||"");
+  claims.forEach(c=>c.byName=names.get(c.by)||"");
+ }
  s.json({reports,claims,notes});
 }));
 app.post("/api/reports",auth,h(async(q,s)=>{
@@ -110,10 +115,6 @@ app.post("/api/decide",auth,adminOnly,h(async(q,s)=>{
    const lost=r.type==="lost";
    await note(c.by,v==="approved"?(lost?"Your finder report was approved: "+r.title+". Please hand the item to the admin or the lost and found office.":"Your claim was approved: "+r.title+". Pick up at "+(r.auth||"the local authority")):(lost?"Your finder report was rejected: ":"Your claim was rejected: ")+r.title,r.id,me);
    if(lost&&v==="approved")await note(r.owner,"Someone reported finding your item: "+r.title+". The admin is arranging the return.",r.id,me);
-  }else if(k==="m"){
-   await R.updateOne({id:r.id},{$set:{status:"returned"}});
-   await note(r.owner,"Your ticket is done, the item was found and returned: "+r.title,r.id,me);
-   if(c.by!==r.owner)await note(c.by,r.type==="lost"?"Thank you! Your finder report is complete: "+r.title:"The item was handed over to you: "+r.title,r.id,me);
   }else return bad(s,"Invalid request");
  }
  s.json({ok:1});
@@ -123,7 +124,10 @@ app.post("/api/reports/:id/done",auth,adminOnly,h(async(q,s)=>{
  if(!r)return bad(s,"Not found",404);
  const done=!!q.body.done;
  await R.updateOne({id},{$set:{status:done?"returned":"open"}});
- if(done)await note(r.owner,"Your ticket is done, the item was found: "+r.title,id,q.user.email);
+ if(done){
+  await note(r.owner,"Your ticket is done, the item was found and returned: "+r.title,id,q.user.email);
+  for(const c of await C.find({rid:id,status:"approved"}).toArray())if(c.by!==r.owner)await note(c.by,r.type==="lost"?"Thank you! Your finder report is complete: "+r.title:"The item was handed over to you: "+r.title,id,q.user.email);
+ }
  s.json({ok:1});
 }));
 app.delete("/api/reports/:id",auth,adminOnly,h(async(q,s)=>{
